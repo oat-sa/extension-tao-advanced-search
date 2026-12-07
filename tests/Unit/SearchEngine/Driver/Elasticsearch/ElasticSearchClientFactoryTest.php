@@ -150,7 +150,7 @@ class ElasticSearchClientFactoryTest extends TestCase
         $config->method('getPassword')->willReturn($values['password'] ?? $values['pass'] ?? null);
 
         $clientBuilder = $this->clientBuilder;
-        return new class($config, $clientBuilder) extends ElasticSearchClientFactory {
+        return new class ($config, $clientBuilder) extends ElasticSearchClientFactory {
             private ClientBuilder $testClientBuilder;
 
             public function __construct(ElasticSearchConfig $config, ClientBuilder $clientBuilder)
