@@ -48,6 +48,7 @@ class ElasticSearchConfigTest extends TestCase
         putenv('ELASTICSEARCH_CLOUD_ID');
         putenv('ELASTICSEARCH_API_KEY_ID');
         putenv('ELASTICSEARCH_API_KEY');
+        putenv('ELASTICSEARCH_CA_BUNDLE');
     }
 
     public function testGetters(): void
@@ -67,7 +68,8 @@ class ElasticSearchConfigTest extends TestCase
                                 'port' => 'port',
                                 'scheme' => 'scheme',
                                 'user' => 'username',
-                                'pass' => 'password'
+                                'pass' => 'password',
+                                'ca_bundle' => '/path/to/ca.crt',
                             ]
                         ];
                     }
@@ -103,6 +105,7 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame('elasticCloudId', $this->sut->getElasticCloudId());
         $this->assertSame('username', $this->sut->getUsername());
         $this->assertSame('password', $this->sut->getPassword());
+        $this->assertSame('/path/to/ca.crt', $this->sut->getCABundle());
     }
 
     public function testEmptyConfigurationReturnsNoHostsAndNoCredentials(): void
@@ -110,6 +113,7 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame([], $this->sut->getHosts());
         $this->assertNull($this->sut->getUsername());
         $this->assertNull($this->sut->getPassword());
+        $this->assertNull($this->sut->getCABundle());
     }
 
     public function testEnvHostsWithUserAndPasswordEntriesResolveCredentials(): void
@@ -147,6 +151,7 @@ class ElasticSearchConfigTest extends TestCase
         putenv('ELASTICSEARCH_CLOUD_ID=cloud_id');
         putenv('ELASTICSEARCH_API_KEY_ID=api_key_id');
         putenv('ELASTICSEARCH_API_KEY=api_key');
+        putenv('ELASTICSEARCH_CA_BUNDLE=/path/to/ca.crt');
 
         $this->assertSame(['scheme://host:port'], $this->sut->getHosts());
         $this->assertSame('username', $this->sut->getUsername());
@@ -155,5 +160,6 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame('cloud_id', $this->sut->getElasticCloudId());
         $this->assertSame('api_key_id', $this->sut->getElasticCloudApiKeyId());
         $this->assertSame('api_key', $this->sut->getElasticCloudApiKey());
+        $this->assertSame('/path/to/ca.crt', $this->sut->getCABundle());
     }
 }

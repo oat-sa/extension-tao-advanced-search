@@ -35,6 +35,7 @@ class ElasticSearchConfig
     public const OPTION_HOSTS = 'hosts';
     public const OPTION_USERNAME = 'user';
     public const OPTION_PASSWORD = 'pass';
+    public const OPTION_CA_BUNDLE = 'ca_bundle';
 
     public const ENV_OPTION_INDEX_PREFIX = 'ELASTICSEARCH_PREFIX';
     public const ENV_OPTION_ELASTIC_CLOUD_ID = 'ELASTICSEARCH_CLOUD_ID';
@@ -43,6 +44,7 @@ class ElasticSearchConfig
     public const ENV_OPTION_HOSTS = 'ELASTICSEARCH_HOSTS';
     public const ENV_OPTION_USERNAME = 'ELASTICSEARCH_USERNAME';
     public const ENV_OPTION_PASSWORD = 'ELASTICSEARCH_PASSWORD';
+    public const ENV_OPTION_CA_BUNDLE = 'ELASTICSEARCH_CA_BUNDLE';
 
     /** @var ServiceOptionsInterface */
     private ServiceOptionsInterface $serviceOptions;
@@ -120,6 +122,14 @@ class ElasticSearchConfig
             return getenv(self::ENV_OPTION_ELASTIC_CLOUD_API_KEY_ID) ?: null;
         }
         return $this->serviceOptions->get(self::class, self::OPTION_ELASTIC_CLOUD_API_KEY_ID);
+    }
+
+    public function getCABundle(): ?string
+    {
+        if (getenv(self::ENV_OPTION_CA_BUNDLE)) {
+            return getenv(self::ENV_OPTION_CA_BUNDLE) ?: null;
+        }
+        return $this->getFirstHostOption(self::OPTION_CA_BUNDLE);
     }
 
     private function getFirstHostOption(string $option): ?string
