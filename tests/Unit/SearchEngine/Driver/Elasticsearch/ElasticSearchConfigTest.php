@@ -37,18 +37,37 @@ class ElasticSearchConfigTest extends TestCase
     /** @var ServiceOptionsInterface|MockObject */
     private $options;
 
+    /** @var array<string, string|false> */
+    private array $originalEnvironment = [];
+
     protected function setUp(): void
     {
         $this->options = $this->createMock(ServiceOptionsInterface::class);
         $this->sut = new ElasticSearchConfig($this->options);
-        putenv('ELASTICSEARCH_HOSTS');
-        putenv('ELASTICSEARCH_USERNAME');
-        putenv('ELASTICSEARCH_PASSWORD');
-        putenv('ELASTICSEARCH_PREFIX');
-        putenv('ELASTICSEARCH_CLOUD_ID');
-        putenv('ELASTICSEARCH_API_KEY_ID');
-        putenv('ELASTICSEARCH_API_KEY');
-        putenv('ELASTICSEARCH_CA_BUNDLE');
+        $environmentNames = [
+            'ELASTICSEARCH_HOSTS',
+            'ELASTICSEARCH_USERNAME',
+            'ELASTICSEARCH_PASSWORD',
+            'ELASTICSEARCH_PREFIX',
+            'ELASTICSEARCH_CLOUD_ID',
+            'ELASTICSEARCH_API_KEY_ID',
+            'ELASTICSEARCH_API_KEY',
+            'ELASTICSEARCH_CA_BUNDLE',
+        ];
+
+        foreach ($environmentNames as $name) {
+            $this->originalEnvironment[$name] = getenv($name);
+            putenv($name);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->originalEnvironment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
+
+        parent::tearDown();
     }
 
     public function testGetters(): void

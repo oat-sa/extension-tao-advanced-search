@@ -34,9 +34,11 @@ class ElasticSearchClientFactoryTest extends TestCase
 {
     private ClientBuilder $clientBuilder;
     private Client $client;
+    private string|false $originalHosts;
 
     protected function setUp(): void
     {
+        $this->originalHosts = getenv('ELASTICSEARCH_HOSTS');
         BypassFinals::enable();
         parent::setUp();
         putenv('ELASTICSEARCH_HOSTS');
@@ -53,6 +55,14 @@ class ElasticSearchClientFactoryTest extends TestCase
             ])
             ->getMock();
         $this->clientBuilder->method('build')->willReturn($this->client);
+    }
+
+    protected function tearDown(): void
+    {
+        $name = 'ELASTICSEARCH_HOSTS';
+        putenv($this->originalHosts === false ? $name : $name . '=' . $this->originalHosts);
+
+        parent::tearDown();
     }
 
     public function testCloudIdConfigurationIsUnchanged(): void
