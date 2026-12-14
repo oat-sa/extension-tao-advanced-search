@@ -46,6 +46,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use ReflectionObject;
+use RuntimeException;
 
 class ElasticSearchTest extends TestCase
 {
@@ -176,6 +177,94 @@ class ElasticSearchTest extends TestCase
         ]);
 
         self::assertSame(['test-a', 'test-b'], iterator_to_array($this->sut->iterateDocumentIds('tests', $query)));
+    }
+
+    /** @dataProvider incompleteScrollPages */
+    public function testIterateDocumentIdsRejectsIncompleteScrollPages(array $page): void
+    {
+        $this->client->method('search')->willReturn($this->scrollResponse([
+            '_scroll_id' => 'first',
+            'hits' => ['hits' => [['_id' => 'test-a']]],
+        ]));
+        $this->client->expects($this->once())->method('scroll')
+            ->willReturn($this->scrollResponse(['_scroll_id' => 'incomplete'] + $page));
+        $this->client->expects($this->once())->method('clearScroll')->with([
+            'body' => ['scroll_id' => ['incomplete']],
+        ]);
+
+        $ids = $this->sut->iterateDocumentIds('tests', []);
+        self::assertSame('test-a', $ids->current());
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Elasticsearch scroll returned an incomplete page for index "tests".');
+        $ids->next();
+    }
+
+    public static function incompleteScrollPages(): array
+    {
+        return [
+            'failed shard with hits' => [[
+                '_shards' => ['failed' => 1],
+                'hits' => ['hits' => [['_id' => 'partial-hit']]],
+            ]],
+            'timed-out empty page' => [[
+                'timed_out' => true,
+                'hits' => ['hits' => []],
+            ]],
+        ];
+    }
+
+    public function testIterateDocumentIdsClearsLastKnownScrollIdWhenScrollThrows(): void
+    {
+        $failure = new RuntimeException('Scroll failed');
+        $this->client->method('search')->willReturn($this->scrollResponse([
+            '_scroll_id' => 'first',
+            'hits' => ['hits' => [['_id' => 'test-a']]],
+        ]));
+        $this->client->expects($this->exactly(2))->method('scroll')->willReturnOnConsecutiveCalls(
+            $this->scrollResponse(['_scroll_id' => 'second', 'hits' => ['hits' => [['_id' => 'test-b']]]]),
+            $this->throwException($failure)
+        );
+        $this->client->expects($this->once())->method('clearScroll')->with([
+            'body' => ['scroll_id' => ['second']],
+        ]);
+
+        $this->expectExceptionObject($failure);
+        iterator_to_array($this->sut->iterateDocumentIds('tests', []));
+    }
+
+    public function testIterateDocumentIdsLogsCleanupFailureAfterCompletion(): void
+    {
+        $this->client->method('search')->willReturn($this->scrollResponse([
+            '_scroll_id' => 'last',
+            'hits' => ['hits' => []],
+        ]));
+        $this->client->expects($this->never())->method('scroll');
+        $this->client->expects($this->once())->method('clearScroll')
+            ->with(['body' => ['scroll_id' => ['last']]])
+            ->willThrowException(new RuntimeException('Cleanup failed'));
+        $this->logger->expects($this->once())->method('warning')
+            ->with('Could not clear Elasticsearch scroll: Cleanup failed');
+
+        self::assertSame([], iterator_to_array($this->sut->iterateDocumentIds('tests', [])));
+    }
+
+    public function testIterateDocumentIdsPreservesScrollFailureWhenCleanupAlsoThrows(): void
+    {
+        $failure = new RuntimeException('Scroll failed');
+        $this->client->method('search')->willReturn($this->scrollResponse([
+            '_scroll_id' => 'first',
+            'hits' => ['hits' => [['_id' => 'test-a']]],
+        ]));
+        $this->client->expects($this->once())->method('scroll')->willThrowException($failure);
+        $this->client->expects($this->once())->method('clearScroll')
+            ->with(['body' => ['scroll_id' => ['first']]])
+            ->willThrowException(new RuntimeException('Cleanup failed'));
+        $this->logger->expects($this->once())->method('warning')
+            ->with('Could not clear Elasticsearch scroll: Cleanup failed');
+
+        $this->expectExceptionObject($failure);
+        iterator_to_array($this->sut->iterateDocumentIds('tests', []));
     }
 
     public function testCountDocuments(): void
@@ -566,6 +655,14 @@ class ElasticSearchTest extends TestCase
             ->willReturn(true);
 
         $this->assertTrue($this->sut->remove('id'));
+    }
+
+    private function scrollResponse(array $page): ResponseElasticsearch
+    {
+        $response = $this->createStub(ResponseElasticsearch::class);
+        $response->method('asArray')->willReturn($page);
+
+        return $response;
     }
 
     private function mockDebugLogger(): void

@@ -41,6 +41,7 @@ use oat\taoAdvancedSearch\model\SearchEngine\SearchResult;
 use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexConfigurationProvider;
 use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexPrefixer;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 
 class ElasticSearch implements SearchInterface, TaoSearchInterface
 {
@@ -402,14 +403,24 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
                     'sort' => ['_doc'],
                 ],
             ])->asArray();
-            $scrollId = $page['_scroll_id'] ?? null;
+            while (true) {
+                $scrollId = $page['_scroll_id'] ?? $scrollId;
+                if (($page['timed_out'] ?? false) || ($page['_shards']['failed'] ?? 0) > 0) {
+                    throw new RuntimeException(sprintf(
+                        'Elasticsearch scroll returned an incomplete page for index "%s".',
+                        $index
+                    ));
+                }
 
-            while ($page['hits']['hits'] !== []) {
-                foreach ($page['hits']['hits'] as $hit) {
+                $hits = $page['hits']['hits'];
+                if ($hits === []) {
+                    break;
+                }
+
+                foreach ($hits as $hit) {
                     yield $hit['_id'];
                 }
                 $page = $this->client->scroll(['scroll_id' => $scrollId, 'scroll' => $keepAlive])->asArray();
-                $scrollId = $page['_scroll_id'] ?? $scrollId;
             }
         } finally {
             if ($scrollId !== null) {
