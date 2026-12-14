@@ -68,6 +68,19 @@ class ItemRelationsService implements ResourceRelationServiceInterface
         return $resourceRelationCollection;
     }
 
+    /** @return iterable<string> */
+    public function iterateTestUrisForItem(string $itemUri): iterable
+    {
+        if (!$this->advancedSearchChecker->isEnabled()) {
+            return [];
+        }
+
+        return $this->elasticSearch->iterateDocumentIds(
+            self::TEST_INDEX,
+            ['term' => [self::ITEM_URIS => $itemUri]]
+        );
+    }
+
     private function searchTestWithItems(array $itemUris): ResultSet
     {
         foreach ($itemUris as $itemUri) {

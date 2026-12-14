@@ -384,6 +384,44 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
         }
     }
 
+    /** @return iterable<string> */
+    public function iterateDocumentIds(string $index, array $query): iterable
+    {
+        $keepAlive = '1m';
+        $scrollId = null;
+
+        try {
+            $page = $this->client->search([
+                'index' => $this->prefixer->prefix($index),
+                'scroll' => $keepAlive,
+                'allow_partial_search_results' => false,
+                'body' => [
+                    'query' => $query,
+                    '_source' => false,
+                    'size' => 100,
+                    'sort' => ['_doc'],
+                ],
+            ])->asArray();
+            $scrollId = $page['_scroll_id'] ?? null;
+
+            while ($page['hits']['hits'] !== []) {
+                foreach ($page['hits']['hits'] as $hit) {
+                    yield $hit['_id'];
+                }
+                $page = $this->client->scroll(['scroll_id' => $scrollId, 'scroll' => $keepAlive])->asArray();
+                $scrollId = $page['_scroll_id'] ?? $scrollId;
+            }
+        } finally {
+            if ($scrollId !== null) {
+                try {
+                    $this->client->clearScroll(['body' => ['scroll_id' => [$scrollId]]]);
+                } catch (Exception $exception) {
+                    $this->logger->warning('Could not clear Elasticsearch scroll: ' . $exception->getMessage());
+                }
+            }
+        }
+    }
+
     private function buildAggregationSet(array $elasticResult): AggregationResult
     {
         $total = 0;

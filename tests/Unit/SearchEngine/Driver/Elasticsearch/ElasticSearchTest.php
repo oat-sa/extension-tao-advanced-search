@@ -151,6 +151,33 @@ class ElasticSearchTest extends TestCase
         $this->assertEquals(new SearchResult([], 0), $this->sut->search($query));
     }
 
+    public function testIterateDocumentIdsReadsEveryPageAndClearsScroll(): void
+    {
+        $query = ['term' => ['item_uris' => 'item-uri']];
+        $firstPage = $this->createMock(ResponseElasticsearch::class);
+        $firstPage->method('asArray')->willReturn([
+            '_scroll_id' => 'first',
+            'hits' => ['hits' => [['_id' => 'test-a']]],
+        ]);
+        $nextPages = $this->createMock(ResponseElasticsearch::class);
+        $nextPages->method('asArray')->willReturnOnConsecutiveCalls(
+            ['_scroll_id' => 'second', 'hits' => ['hits' => [['_id' => 'test-b']]]],
+            ['_scroll_id' => 'last', 'hits' => ['hits' => []]]
+        );
+        $this->client->expects($this->once())->method('search')->with([
+            'index' => 'tests',
+            'scroll' => '1m',
+            'allow_partial_search_results' => false,
+            'body' => ['query' => $query, '_source' => false, 'size' => 100, 'sort' => ['_doc']],
+        ])->willReturn($firstPage);
+        $this->client->expects($this->exactly(2))->method('scroll')->willReturn($nextPages);
+        $this->client->expects($this->once())->method('clearScroll')->with([
+            'body' => ['scroll_id' => ['last']],
+        ]);
+
+        self::assertSame(['test-a', 'test-b'], iterator_to_array($this->sut->iterateDocumentIds('tests', $query)));
+    }
+
     public function testCountDocuments(): void
     {
         $this->client
