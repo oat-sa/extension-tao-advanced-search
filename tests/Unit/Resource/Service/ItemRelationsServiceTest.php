@@ -94,6 +94,7 @@ class ItemRelationsServiceTest extends TestCase
         $this->advancedSearchChecker->method('isEnabled')->willReturn(false);
         $this->elasticSearch->expects($this->never())->method('iterateDocumentIds');
 
-        self::assertSame([], $this->subject->iterateTestUrisForItem('item-uri'));
+        $this->expectException(\RuntimeException::class);
+        $this->subject->iterateTestUrisForItem('item-uri');
     }
 }

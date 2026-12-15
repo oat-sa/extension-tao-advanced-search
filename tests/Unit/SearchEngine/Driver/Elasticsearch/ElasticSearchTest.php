@@ -657,6 +657,33 @@ class ElasticSearchTest extends TestCase
         $this->assertTrue($this->sut->remove('id'));
     }
 
+    /** @dataProvider requiredRefreshResults */
+    public function testIndexWithRequiredRefreshChecksShardFailures(int $failedShards): void
+    {
+        $document = $this->createStub(IndexDocument::class);
+        $indices = $this->createMock(Indices::class);
+        $exists = $this->createStub(ResponseElasticsearch::class);
+        $exists->method('asBool')->willReturn(true);
+        $indices->method('exists')->with(['index' => 'tests'])->willReturn($exists);
+        $indices->expects($this->once())->method('refresh')->with(['index' => 'tests'])
+            ->willReturn($this->scrollResponse(['_shards' => ['failed' => $failedShards]]));
+        $this->client->method('indices')->willReturn($indices);
+        $this->indexer->method('getIndexNameByDocument')->with($document)->willReturn('tests');
+        $this->indexer->expects($this->once())->method('buildIndex')->willReturn(new IndexingResult(1));
+
+        if ($failedShards > 0) {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Elasticsearch refresh was incomplete for index "tests".');
+        }
+
+        $this->sut->indexWithRequiredRefresh($document);
+    }
+
+    public static function requiredRefreshResults(): array
+    {
+        return ['complete refresh' => [0], 'failed shard' => [1]];
+    }
+
     private function scrollResponse(array $page): ResponseElasticsearch
     {
         $response = $this->createStub(ResponseElasticsearch::class);

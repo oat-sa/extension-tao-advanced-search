@@ -185,6 +185,22 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
     public function index($documents = []): int
     {
+        return $this->indexDocuments($documents);
+    }
+
+    public function indexWithRequiredRefresh(IndexDocument $document): void
+    {
+        if ($this->indexDocuments([$document], true) !== 1) {
+            throw new RuntimeException(sprintf(
+                'Could not index document "%s": %s',
+                $document->getId(),
+                $this->lastIndexingResult?->getErrorMessage() ?? 'no document was indexed'
+            ));
+        }
+    }
+
+    private function indexDocuments($documents, bool $requireRefresh = false): int
+    {
         $this->lastIndexingResult = null;
 
         $iterator = $documents instanceof Iterator
@@ -226,7 +242,7 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
         $this->lastIndexingResult = $this->indexer->buildIndex(new ArrayIterator($validatedDocuments));
 
-        $this->refreshIndexes(array_keys($indexNames));
+        $this->refreshIndexes(array_keys($indexNames), $requireRefresh);
 
         return $this->lastIndexingResult->getTotalIndexed();
     }
@@ -314,12 +330,22 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
         return $this->client->ping()->asBool();
     }
 
-    private function refreshIndexes(array $indexNames): void
+    private function refreshIndexes(array $indexNames, bool $requireRefresh): void
     {
         foreach ($indexNames as $indexName) {
             try {
-                $this->client->indices()->refresh(['index' => $indexName]);
+                $response = $this->client->indices()->refresh(['index' => $indexName]);
+                if ($requireRefresh && ($response->asArray()['_shards']['failed'] ?? null) !== 0) {
+                    throw new RuntimeException(sprintf(
+                        'Elasticsearch refresh was incomplete for index "%s".',
+                        $indexName
+                    ));
+                }
             } catch (\Throwable $e) {
+                if ($requireRefresh) {
+                    throw $e;
+                }
+
                 $this->logger->warning(
                     sprintf('Error refreshing index "%s": %s', $indexName, $e->getMessage())
                 );
