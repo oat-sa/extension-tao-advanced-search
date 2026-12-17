@@ -37,17 +37,37 @@ class ElasticSearchConfigTest extends TestCase
     /** @var ServiceOptionsInterface|MockObject */
     private $options;
 
+    /** @var array<string, string|false> */
+    private array $originalEnvironment = [];
+
     protected function setUp(): void
     {
         $this->options = $this->createMock(ServiceOptionsInterface::class);
         $this->sut = new ElasticSearchConfig($this->options);
-        putenv('ELASTICSEARCH_HOSTS');
-        putenv('ELASTICSEARCH_USERNAME');
-        putenv('ELASTICSEARCH_PASSWORD');
-        putenv('ELASTICSEARCH_PREFIX');
-        putenv('ELASTICSEARCH_CLOUD_ID');
-        putenv('ELASTICSEARCH_API_KEY_ID');
-        putenv('ELASTICSEARCH_API_KEY');
+        $environmentNames = [
+            'ELASTICSEARCH_HOSTS',
+            'ELASTICSEARCH_USERNAME',
+            'ELASTICSEARCH_PASSWORD',
+            'ELASTICSEARCH_PREFIX',
+            'ELASTICSEARCH_CLOUD_ID',
+            'ELASTICSEARCH_API_KEY_ID',
+            'ELASTICSEARCH_API_KEY',
+            'ELASTICSEARCH_CA_BUNDLE',
+        ];
+
+        foreach ($environmentNames as $name) {
+            $this->originalEnvironment[$name] = getenv($name);
+            putenv($name);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->originalEnvironment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
+
+        parent::tearDown();
     }
 
     public function testGetters(): void
@@ -67,7 +87,8 @@ class ElasticSearchConfigTest extends TestCase
                                 'port' => 'port',
                                 'scheme' => 'scheme',
                                 'user' => 'username',
-                                'pass' => 'password'
+                                'pass' => 'password',
+                                'ca_bundle' => '/path/to/ca.crt',
                             ]
                         ];
                     }
@@ -103,6 +124,7 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame('elasticCloudId', $this->sut->getElasticCloudId());
         $this->assertSame('username', $this->sut->getUsername());
         $this->assertSame('password', $this->sut->getPassword());
+        $this->assertSame('/path/to/ca.crt', $this->sut->getCABundle());
     }
 
     public function testEmptyConfigurationReturnsNoHostsAndNoCredentials(): void
@@ -110,6 +132,7 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame([], $this->sut->getHosts());
         $this->assertNull($this->sut->getUsername());
         $this->assertNull($this->sut->getPassword());
+        $this->assertNull($this->sut->getCABundle());
     }
 
     public function testEnvHostsWithUserAndPasswordEntriesResolveCredentials(): void
@@ -147,6 +170,7 @@ class ElasticSearchConfigTest extends TestCase
         putenv('ELASTICSEARCH_CLOUD_ID=cloud_id');
         putenv('ELASTICSEARCH_API_KEY_ID=api_key_id');
         putenv('ELASTICSEARCH_API_KEY=api_key');
+        putenv('ELASTICSEARCH_CA_BUNDLE=/path/to/ca.crt');
 
         $this->assertSame(['scheme://host:port'], $this->sut->getHosts());
         $this->assertSame('username', $this->sut->getUsername());
@@ -155,5 +179,6 @@ class ElasticSearchConfigTest extends TestCase
         $this->assertSame('cloud_id', $this->sut->getElasticCloudId());
         $this->assertSame('api_key_id', $this->sut->getElasticCloudApiKeyId());
         $this->assertSame('api_key', $this->sut->getElasticCloudApiKey());
+        $this->assertSame('/path/to/ca.crt', $this->sut->getCABundle());
     }
 }

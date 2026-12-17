@@ -39,9 +39,9 @@ class ElasticSearchClientFactory
 
     public function create(): Client
     {
-        $clientBuilder = ClientBuilder::create();
+        $clientBuilder = $this->createClientBuilder();
 
-        if ($this->config->getElasticCloudId()) {
+        if (!getenv(ElasticSearchConfig::ENV_OPTION_HOSTS) && $this->config->getElasticCloudId()) {
             return $clientBuilder
                 ->setElasticCloudId($this->config->getElasticCloudId())
                 ->setApiKey($this->config->getElasticCloudApiKey(), $this->config->getElasticCloudApiKeyId())
@@ -49,10 +49,25 @@ class ElasticSearchClientFactory
         }
 
         $clientBuilder->setHosts($this->config->getHosts());
-        if ($this->config->getUsername() && $this->config->getPassword()) {
+        if ($this->config->getElasticCloudApiKey()) {
+            $clientBuilder->setApiKey($this->config->getElasticCloudApiKey(), $this->config->getElasticCloudApiKeyId());
+        } elseif ($this->config->getUsername() && $this->config->getPassword()) {
             $clientBuilder->setBasicAuthentication($this->config->getUsername(), $this->config->getPassword());
         }
 
+        $caBundle = $this->config->getCABundle();
+        if ($caBundle) {
+            if (!is_readable($caBundle)) {
+                throw new \RuntimeException(sprintf('Elasticsearch CA bundle "%s" is not readable', $caBundle));
+            }
+            $clientBuilder->setCABundle($caBundle);
+        }
+
         return $clientBuilder->build();
+    }
+
+    protected function createClientBuilder(): ClientBuilder
+    {
+        return ClientBuilder::create();
     }
 }
