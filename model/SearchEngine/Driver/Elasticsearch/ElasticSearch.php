@@ -199,6 +199,21 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
         }
     }
 
+    /** @param IndexDocument[] $documents */
+    public function indexBatchWithRequiredRefresh(array $documents): void
+    {
+        $expected = count($documents);
+        $indexed = $this->indexDocuments($documents, true);
+        if ($indexed !== $expected) {
+            throw new RuntimeException(sprintf(
+                'Indexed %d of %d documents: %s',
+                $indexed,
+                $expected,
+                $this->lastIndexingResult?->getErrorMessage() ?? 'incomplete batch'
+            ));
+        }
+    }
+
     private function indexDocuments($documents, bool $requireRefresh = false): int
     {
         $this->lastIndexingResult = null;
@@ -221,7 +236,7 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
             $indexName = $this->indexer->getIndexNameByDocument($document);
 
-            if (!$this->isExistingIndex($indexName)) {
+            if (!isset($indexNames[$indexName]) && !$this->isExistingIndex($indexName)) {
                 $this->createIndexes();
 
                 if (!$this->isExistingIndex($indexName)) {

@@ -687,6 +687,39 @@ class ElasticSearchTest extends TestCase
         return ['complete refresh' => [0], 'failed shard' => [1]];
     }
 
+    /** @dataProvider batchIndexResults */
+    public function testIndexBatchWithRequiredRefresh(int $indexed, int $failedShards, ?string $error): void
+    {
+        $documents = [$this->createStub(IndexDocument::class), $this->createStub(IndexDocument::class)];
+        $indices = $this->createMock(Indices::class);
+        $exists = $this->createStub(ResponseElasticsearch::class);
+        $exists->method('asBool')->willReturn(true);
+        $indices->expects($this->once())->method('exists')->with(['index' => 'tests'])->willReturn($exists);
+        $indices->expects($this->once())->method('refresh')->with(['index' => 'tests'])
+            ->willReturn($this->scrollResponse(['_shards' => ['failed' => $failedShards]]));
+        $this->client->method('indices')->willReturn($indices);
+        $this->indexer->method('getIndexNameByDocument')->willReturn('tests');
+        $this->indexer->expects($this->once())->method('buildIndex')
+            ->with($this->callback(static fn (\Iterator $batch): bool => iterator_to_array($batch) === $documents))
+            ->willReturn(new IndexingResult($indexed));
+
+        if ($error !== null) {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage($error);
+        }
+
+        $this->sut->indexBatchWithRequiredRefresh($documents);
+    }
+
+    public static function batchIndexResults(): array
+    {
+        return [
+            'complete batch' => [2, 0, null],
+            'incomplete write' => [1, 0, 'Indexed 1 of 2 documents'],
+            'incomplete refresh' => [2, 1, 'Elasticsearch refresh was incomplete for index "tests".'],
+        ];
+    }
+
     private function scrollResponse(array $page): ResponseElasticsearch
     {
         $response = $this->createStub(ResponseElasticsearch::class);
