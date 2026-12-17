@@ -431,14 +431,14 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
             ])->asArray();
             while (true) {
                 $scrollId = $page['_scroll_id'] ?? $scrollId;
-                if (($page['timed_out'] ?? false) || ($page['_shards']['failed'] ?? 0) > 0) {
+                $hits = $page['hits']['hits'] ?? null;
+                if (!is_array($hits) || ($page['timed_out'] ?? false) || ($page['_shards']['failed'] ?? 0) > 0) {
                     throw new RuntimeException(sprintf(
                         'Elasticsearch scroll returned an incomplete page for index "%s".',
                         $index
                     ));
                 }
 
-                $hits = $page['hits']['hits'];
                 if ($hits === []) {
                     break;
                 }

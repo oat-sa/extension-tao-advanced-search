@@ -211,6 +211,9 @@ class ElasticSearchTest extends TestCase
                 'timed_out' => true,
                 'hits' => ['hits' => []],
             ]],
+            'missing hits' => [[]],
+            'null hits' => [['hits' => ['hits' => null]]],
+            'non-array hits' => [['hits' => ['hits' => 'invalid']]],
         ];
     }
 
