@@ -41,6 +41,7 @@ use oat\taoAdvancedSearch\model\SearchEngine\SearchResult;
 use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexConfigurationProvider;
 use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexPrefixer;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 
 class ElasticSearch implements SearchInterface, TaoSearchInterface
 {
@@ -184,6 +185,37 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
     public function index($documents = []): int
     {
+        return $this->indexDocuments($documents);
+    }
+
+    public function indexWithRequiredRefresh(IndexDocument $document): void
+    {
+        if ($this->indexDocuments([$document], true) !== 1) {
+            throw new RuntimeException(sprintf(
+                'Could not index document "%s": %s',
+                $document->getId(),
+                $this->lastIndexingResult?->getErrorMessage() ?? 'no document was indexed'
+            ));
+        }
+    }
+
+    /** @param IndexDocument[] $documents */
+    public function indexBatchWithRequiredRefresh(array $documents): void
+    {
+        $expected = count($documents);
+        $indexed = $this->indexDocuments($documents, true);
+        if ($indexed !== $expected) {
+            throw new RuntimeException(sprintf(
+                'Indexed %d of %d documents: %s',
+                $indexed,
+                $expected,
+                $this->lastIndexingResult?->getErrorMessage() ?? 'incomplete batch'
+            ));
+        }
+    }
+
+    private function indexDocuments($documents, bool $requireRefresh = false): int
+    {
         $this->lastIndexingResult = null;
 
         $iterator = $documents instanceof Iterator
@@ -204,7 +236,7 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
             $indexName = $this->indexer->getIndexNameByDocument($document);
 
-            if (!$this->isExistingIndex($indexName)) {
+            if (!isset($indexNames[$indexName]) && !$this->isExistingIndex($indexName)) {
                 $this->createIndexes();
 
                 if (!$this->isExistingIndex($indexName)) {
@@ -225,7 +257,7 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
 
         $this->lastIndexingResult = $this->indexer->buildIndex(new ArrayIterator($validatedDocuments));
 
-        $this->refreshIndexes(array_keys($indexNames));
+        $this->refreshIndexes(array_keys($indexNames), $requireRefresh);
 
         return $this->lastIndexingResult->getTotalIndexed();
     }
@@ -313,12 +345,22 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
         return $this->client->ping()->asBool();
     }
 
-    private function refreshIndexes(array $indexNames): void
+    private function refreshIndexes(array $indexNames, bool $requireRefresh): void
     {
         foreach ($indexNames as $indexName) {
             try {
-                $this->client->indices()->refresh(['index' => $indexName]);
+                $response = $this->client->indices()->refresh(['index' => $indexName]);
+                if ($requireRefresh && ($response->asArray()['_shards']['failed'] ?? null) !== 0) {
+                    throw new RuntimeException(sprintf(
+                        'Elasticsearch refresh was incomplete for index "%s".',
+                        $indexName
+                    ));
+                }
             } catch (\Throwable $e) {
+                if ($requireRefresh) {
+                    throw $e;
+                }
+
                 $this->logger->warning(
                     sprintf('Error refreshing index "%s": %s', $indexName, $e->getMessage())
                 );
@@ -381,6 +423,54 @@ class ElasticSearch implements SearchInterface, TaoSearchInterface
             );
 
             throw $exception;
+        }
+    }
+
+    /** @return iterable<string> */
+    public function iterateDocumentIds(string $index, array $query): iterable
+    {
+        $keepAlive = '1m';
+        $scrollId = null;
+
+        try {
+            $page = $this->client->search([
+                'index' => $this->prefixer->prefix($index),
+                'scroll' => $keepAlive,
+                'allow_partial_search_results' => false,
+                'body' => [
+                    'query' => $query,
+                    '_source' => false,
+                    'size' => 100,
+                    'sort' => ['_doc'],
+                ],
+            ])->asArray();
+            while (true) {
+                $scrollId = $page['_scroll_id'] ?? $scrollId;
+                $hits = $page['hits']['hits'] ?? null;
+                if (!is_array($hits) || ($page['timed_out'] ?? false) || ($page['_shards']['failed'] ?? 0) > 0) {
+                    throw new RuntimeException(sprintf(
+                        'Elasticsearch scroll returned an incomplete page for index "%s".',
+                        $index
+                    ));
+                }
+
+                if ($hits === []) {
+                    break;
+                }
+
+                foreach ($hits as $hit) {
+                    yield $hit['_id'];
+                }
+                $page = $this->client->scroll(['scroll_id' => $scrollId, 'scroll' => $keepAlive])->asArray();
+            }
+        } finally {
+            if ($scrollId !== null) {
+                try {
+                    $this->client->clearScroll(['body' => ['scroll_id' => [$scrollId]]]);
+                } catch (Exception $exception) {
+                    $this->logger->warning('Could not clear Elasticsearch scroll: ' . $exception->getMessage());
+                }
+            }
         }
     }
 

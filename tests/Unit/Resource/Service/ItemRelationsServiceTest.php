@@ -75,4 +75,26 @@ class ItemRelationsServiceTest extends TestCase
         $this->assertInstanceOf(ResourceRelationCollection::class, $result);
         $this->assertEmpty($result->jsonSerialize());
     }
+
+    public function testIterateTestUrisForFullItemUri(): void
+    {
+        $itemUri = 'https://authoring.example/ontologies/tao.rdf#item';
+        $this->advancedSearchChecker->method('isEnabled')->willReturn(true);
+        $this->elasticSearch
+            ->expects($this->once())
+            ->method('iterateDocumentIds')
+            ->with('tests', ['term' => ['item_uris' => $itemUri]])
+            ->willReturn(['test-a', 'test-b']);
+
+        self::assertSame(['test-a', 'test-b'], $this->subject->iterateTestUrisForItem($itemUri));
+    }
+
+    public function testIterateTestUrisWhenAdvancedSearchDisabled(): void
+    {
+        $this->advancedSearchChecker->method('isEnabled')->willReturn(false);
+        $this->elasticSearch->expects($this->never())->method('iterateDocumentIds');
+
+        $this->expectException(\RuntimeException::class);
+        $this->subject->iterateTestUrisForItem('item-uri');
+    }
 }

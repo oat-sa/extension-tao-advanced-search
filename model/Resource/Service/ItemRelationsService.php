@@ -31,6 +31,7 @@ use oat\tao\model\resources\relation\ResourceRelationCollection;
 use oat\tao\model\resources\relation\service\ResourceRelationServiceInterface;
 use oat\tao\model\search\ResultSet;
 use oat\taoAdvancedSearch\model\SearchEngine\Driver\Elasticsearch\ElasticSearch;
+use RuntimeException;
 
 class ItemRelationsService implements ResourceRelationServiceInterface
 {
@@ -66,6 +67,19 @@ class ItemRelationsService implements ResourceRelationServiceInterface
         }
 
         return $resourceRelationCollection;
+    }
+
+    /** @return iterable<string> */
+    public function iterateTestUrisForItem(string $itemUri): iterable
+    {
+        if (!$this->advancedSearchChecker->isEnabled()) {
+            throw new RuntimeException('Advanced Search is disabled for item-to-test lookups.');
+        }
+
+        return $this->elasticSearch->iterateDocumentIds(
+            self::TEST_INDEX,
+            ['term' => [self::ITEM_URIS => $itemUri]]
+        );
     }
 
     private function searchTestWithItems(array $itemUris): ResultSet
